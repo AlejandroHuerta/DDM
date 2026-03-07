@@ -61,13 +61,14 @@ enum State {
 
 void SystemClock_Config(void)
 {
-  RCC_OscInitTypeDef RCC_OscInitStruct = {};
-  RCC_ClkInitTypeDef RCC_ClkInitStruct = {};
+  RCC_OscInitTypeDef RCC_OscInitStruct = {0};
+  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
 
   /** Configure the main internal regulator output voltage
   */
   __HAL_RCC_PWR_CLK_ENABLE();
   __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE1);
+
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
   */
@@ -81,19 +82,22 @@ void SystemClock_Config(void)
   RCC_OscInitStruct.PLL.PLLN = 168;
   RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV2;
   RCC_OscInitStruct.PLL.PLLQ = 7;
-  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK) {
+  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
+  {
     Error_Handler();
   }
+
   /** Initializes the CPU, AHB and APB buses clocks
   */
-  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK
-                                | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
+  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
+                              |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2;
   RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
   RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
   RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV4;
   RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV2;
 
-  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_5) != HAL_OK) {
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_5) != HAL_OK)
+  {
     Error_Handler();
   }
 
@@ -136,14 +140,14 @@ uint8_t crc8(const uint8_t *data, size_t length) {
 
 HardwareSerial Serial2(USART2);
 
-uint8_t buffer[10];
+uint8_t encoderResponseBuffer[10];
 
 uint32_t encoderPosition;
 
 uint delayBeforeWrite = 2;
 uint delayBeforeLow = 4;
 
-int bytesReceived = 0;
+int encoderBytesReceived = 0;
 
 int state = 8; // Do nothing state
 int attemptsLeft = 10;
@@ -168,20 +172,20 @@ int SendAndReceive(uint8_t* messageToSend, int size, int expectedBytes, int dela
 
   delayMicroseconds(delayBeforeRead);
 
-  bytesReceived = Serial2.available();
+  encoderBytesReceived = Serial2.available();
 
-  if (bytesReceived == expectedBytes)
+  if (encoderBytesReceived == expectedBytes)
   {
-    Serial2.readBytes(buffer, bytesReceived);
+    Serial2.readBytes(encoderResponseBuffer, encoderBytesReceived);
 
-    uint8_t checksum = crc8(buffer, expectedBytes - 1);
-    if (checksum != buffer[expectedBytes - 1])
+    uint8_t checksum = crc8(encoderResponseBuffer, expectedBytes - 1);
+    if (checksum != encoderResponseBuffer[expectedBytes - 1])
     {
       Serial.print("Checksum failed: ");
       Serial.println(checksum, HEX);
-      for (int i = 0; i < bytesReceived; i++)
+      for (int i = 0; i < encoderBytesReceived; i++)
       {
-        Serial.print(buffer[i], HEX);
+        Serial.print(encoderResponseBuffer[i], HEX);
         Serial.print(' ');
       }
       Serial.println("");
@@ -198,7 +202,7 @@ int SendAndReceive(uint8_t* messageToSend, int size, int expectedBytes, int dela
   }
 
   Serial.print("Did not recieve expected number of bytes. Received: ");
-  Serial.println(bytesReceived);
+  Serial.println(encoderBytesReceived);
   return 0;
 }
 
@@ -244,10 +248,10 @@ void onCalibration(char* cmd)
 void PrintResponse()
 {
   Serial.print("Response from encoder:");
-  for (int i = 0; i < bytesReceived; i++)
+  for (int i = 0; i < encoderBytesReceived; i++)
   {
     Serial.print(' ');
-    PrintBits(buffer[i]);
+    PrintBits(encoderResponseBuffer[i]);
   }
   Serial.println("");
 }
@@ -395,15 +399,15 @@ void loop()
 
     if (SendAndReceive(checkStatus, 3, 4, 50))
     {
-      if (buffer[2] == 0x00) // Not done yet
+      if (encoderResponseBuffer[2] == 0x00) // Not done yet
       {
       }
-      else if (buffer[2] == AR49_SF_CALIBRATION_SUCCESS)
+      else if (encoderResponseBuffer[2] == AR49_SF_CALIBRATION_SUCCESS)
       {
         state = STOP_CALIBRATION;
         Serial.println("Switching to state STOP_CALIBRATION");
       }
-      else if (buffer[2] == AR49_SF_CALIBRATION_FAILURE)
+      else if (encoderResponseBuffer[2] == AR49_SF_CALIBRATION_FAILURE)
       {
         Serial.println("Calibration has failed, attempting again.");
 
@@ -547,7 +551,7 @@ void loop()
 
     if (SendAndReceive(readConfig, 3, 4, 50))
     {
-      if (buffer[2] == AR49_EDF_CONFIG)
+      if (encoderResponseBuffer[2] == AR49_EDF_CONFIG)
       {
         Serial.println("Writing config successful");
         state = 35;
@@ -603,17 +607,17 @@ uint32_t ParsePosition()
 {
   uint32_t encoderPosition;
 
-  if (buffer[1] & AR49_SF_COUNTING_ERROR > 0)
+  if (encoderResponseBuffer[1] & AR49_SF_COUNTING_ERROR > 0)
   {
     Serial.println("Counting errror");
     return 0;
   }
   else
   {
-    encoderPosition = buffer[2];
-    encoderPosition |= buffer[3] << 8;
-    encoderPosition |= buffer[4] << 16;
-    encoderPosition |= buffer[5] << 24;
+    encoderPosition = encoderResponseBuffer[2];
+    encoderPosition |= encoderResponseBuffer[3] << 8;
+    encoderPosition |= encoderResponseBuffer[4] << 16;
+    encoderPosition |= encoderResponseBuffer[5] << 24;
   }
 
   return encoderPosition;
@@ -621,20 +625,20 @@ uint32_t ParsePosition()
 
 void ParseConfig()
 {
-  if (buffer[2] & 0x80) Serial.println("Parity is ON");
+  if (encoderResponseBuffer[2] & 0x80) Serial.println("Parity is ON");
   else Serial.println("Parity is OFF");
 
-  if (buffer[2] & 0x40) Serial.println("25 bit resolution");
+  if (encoderResponseBuffer[2] & 0x40) Serial.println("25 bit resolution");
   else Serial.println("24 bit resolution");
 
-  if (buffer[2] & 0x20) Serial.println("Broadcast Mode is ON");
+  if (encoderResponseBuffer[2] & 0x20) Serial.println("Broadcast Mode is ON");
   else Serial.println("Boardcast Mode is OFF");
 
-  if (buffer[2] & 0x18) Serial.println("Baud Rate is 10 Mb/s");
-  else if (buffer[2] & 0x10) Serial.println("Baud Rate is 5 Mb/s");
+  if (encoderResponseBuffer[2] & 0x18) Serial.println("Baud Rate is 10 Mb/s");
+  else if (encoderResponseBuffer[2] & 0x10) Serial.println("Baud Rate is 5 Mb/s");
   else Serial.println("Baud Rate is 2.5 Mb/s");
 
   Serial.print("Address is ");
-  Serial.print(buffer[2] & 0x07, BIN);
+  Serial.print(encoderResponseBuffer[2] & 0x07, BIN);
   Serial.println("");
 }
