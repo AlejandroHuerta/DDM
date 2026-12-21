@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DDM calibrator</title>
+<style>
+:root{color-scheme:light dark;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#5c5c5c;--line:#dedede;--grid:#e7e7e7;--axis:#c2c2c2;
+ --accent:#2370cd;--on-accent:#fff;--good:#006c10;--bad:#b42526;--stop:#c62f30;--warn-bg:#fff3d6;--s1:#2a78d6;--s2:#eb6834;--hover:#efefef}
+@media(prefers-color-scheme:dark){:root{--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#a6a6a6;--line:#383838;--grid:#303030;--axis:#474747;
+ --accent:#6aabf1;--on-accent:#0b0b0b;--good:#53c556;--bad:#ff8a8a;--stop:#c62f30;--warn-bg:#3a2d0c;--s1:#3987e5;--s2:#d95926;--hover:#262626}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 16px;min-height:44px}
+button:hover:not(:disabled){background:var(--hover)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.primary,.primary:hover:not(:disabled){background:var(--accent);color:var(--on-accent);border-color:transparent;font-weight:600}
+#stop{background:var(--stop);color:#fff;border-color:transparent;font-weight:700;padding:8px 28px}
+header{position:sticky;top:0;z-index:2;background:var(--surface);border-bottom:1px solid var(--line);padding:10px 24px;display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap}
+h1{font-size:18px;margin:0}
+#conn{color:var(--ink2);flex:1;min-width:200px}
+.tabs{display:flex;gap:4px}
+.tabs button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);font-weight:600}
+#banner{background:var(--warn-bg);padding:10px 24px;border-bottom:1px solid var(--line)}
+main{max-width:1120px;margin:0 auto;padding:24px;display:grid;grid-template-columns:300px minmax(0,1fr);gap:32px;align-items:start}
+ol{list-style:none;margin:0;padding:0}
+#list button{width:100%;text-align:left;display:grid;grid-template-columns:24px 1fr;gap:8px;border-color:transparent;background:none;padding:8px 10px}
+#list button[aria-current=step]{background:var(--surface);border-color:var(--line)}
+#list small{display:block;color:var(--ink2)}
+.mark{font-weight:700;text-align:center;color:var(--ink2)}
+.passed .mark{color:var(--good)}.failed .mark{color:var(--bad)}
+#report-link{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+section.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:24px}
+h2:focus{outline:none}
+h2{margin:0 0 8px;font-size:24px;line-height:1.25}
+h3{font-size:16px;margin:24px 0 4px}
+p{margin:0 0 12px;max-width:68ch}
+.muted{color:var(--ink2)}
+.moves{font-weight:600}
+form.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin:16px 0}
+label.f{display:block}
+label.f input{display:block;width:100%;margin-top:4px;padding:8px 10px;min-height:44px;border:1px solid var(--axis);border-radius:8px;background:var(--surface)}
+.actions{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0 0}
+.check{display:flex;gap:10px;align-items:flex-start;margin:16px 0}
+.check input{width:20px;height:20px;margin-top:2px}
+.result{margin:20px 0 0;padding-top:16px;border-top:1px solid var(--line)}
+.result b.passed{color:var(--good)}.result b.failed{color:var(--bad)}
+#live{margin-top:20px}
+#live .now{font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:5px 20px 5px 0;text-align:left;border-bottom:1px solid var(--grid);vertical-align:top}
+th{font-weight:400;color:var(--ink2)}
+.legend{display:flex;gap:20px;color:var(--ink2);font-size:14px}
+.legend i{display:inline-block;width:16px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.chart{position:relative;margin-top:8px}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{fill:var(--ink2);font-size:12px}
+.tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:13px;white-space:nowrap}
+details{margin-top:24px}
+summary{cursor:pointer;padding:8px 0}
+pre{background:var(--page);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;max-height:280px;margin:0;font-size:13px}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr);padding:16px}header{padding:10px 16px}#panel{order:-1}}
+</style>
+<header>
+  <h1>DDM calibrator</h1>
+  <div class="tabs" id="tabs"></div>
+  <div id="conn" role="status"></div>
+  <button id="stop" title="Also the Esc key">Stop motor</button>
+</header>
+<div id="banner" role="alert" hidden></div>
+<main>
+  <nav aria-label="Steps"><ol id="list"></ol><div id="report-link"></div></nav>
+  <div id="panel">
+    <section class="card" id="card"></section>
+    <details><summary>Board messages</summary><pre id="log" tabindex="0"></pre></details>
+  </div>
+</main>
+<script>
+"use strict";
+const SETUP = /*SETUP*/null;
+const $ = id => document.getElementById(id);
+const START = {motor: "Turnigy 9017", magnets: 28, supply: 18.5, kv: 105};
+let S = null, axis = localStorage.axis in SETUP.axes ? localStorage.axis : "ra", view = null, seen = 0, drawn = "", problem = "", exported = null;
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) k.startsWith("on") ? e.addEventListener(k.slice(2), v) : v === true ? e.setAttribute(k, "") : v !== false && v != null && e.setAttribute(k, v);
+  e.append(...kids.filter(k => k != null && k !== false));
+  return e;
+}
+async function call(path, body) {
+  const r = await fetch("/api/" + path, {method: body ? "POST" : "GET", headers: {"X-Token": SETUP.token}, body: body && JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error);
+  return j;
+}
+async function act(path, body) {
+  try { problem = ""; const r = await call(path, body); await poll(); return r; }
+  catch (e) { problem = e.message; draw(true); }
+}
+const stop = () => act("stop", {});
+const steps = () => S.axes[axis].steps;
+const done = s => ["passed", "skipped"].includes(steps()[s]?.status);
+const missing = s => (SETUP.needs[s] || []).filter(n => !done(n));
+const title = id => SETUP.steps.find(s => s.id === id).title;
+const isRunning = id => S.running && S.running[0] === axis && S.running[1] === id;
+const WORDS = {passed: "Passed", failed: "Failed", stopped: "Stopped", skipped: "Skipped"};
+
+let polling = false;
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    const before = S && S.running;
+    S = await call("state?since=" + seen);
+    if (S.log.length) {
+      const p = $("log"), end = p.scrollTop + p.clientHeight > p.scrollHeight - 30;
+      p.textContent = (p.textContent + S.log.join("\n") + "\n").slice(-40000);
+      if (end) p.scrollTop = p.scrollHeight;
+    }
+    seen = S.log_count;
+    if (!view) view = SETUP.steps.find(s => !done(s.id))?.id || "report";
+    if (!before && S.running) problem = "";
+    draw();
+  } catch (e) {
+    $("banner").hidden = false;
+    $("banner").textContent = "This page lost contact with the calibrator program. If the motor is moving, switch off the DC supply. Start the program again, then reload this page.";
+  } finally { polling = false; }
+}
+
+function draw(force) {
+  $("conn").textContent = (S.simulated ? "Simulated board, no real motor. " : "") + (S.connected ? "Board connected" : S.boot_mode ? "Board is in boot mode" : "Board not connected");
+  const b = $("banner");
+  b.hidden = S.connected;
+  b.textContent = S.boot_mode ? "The board is in boot mode. Tap RESET without holding BOOT to start it." : "Plug in the board's USB cable and switch on the DC supply. It connects by itself.";
+  const key = JSON.stringify([axis, view, S.axes, S.running, S.connected, problem, S.missing]);
+  if (force || key !== drawn) { drawn = key; drawTabs(); drawList(); drawCard(); }
+  drawLive();
+}
+function go(v) { view = v; problem = ""; draw(true); $("card").querySelector("h2")?.focus(); }
+
+function drawTabs() {
+  $("tabs").replaceChildren(...Object.keys(SETUP.axes).map(a => el("button", {"aria-pressed": String(a === axis), disabled: !!S.running && a !== axis,
+    onclick: () => { axis = localStorage.axis = a; view = SETUP.steps.find(s => !done(s.id))?.id || "report"; problem = ""; draw(true); }}, a === "ra" ? "RA axis" : "Dec axis")));
+}
+function drawList() {
+  $("list").replaceChildren(...SETUP.steps.map((s, i) => {
+    const st = isRunning(s.id) ? "running" : steps()[s.id]?.status || "";
+    const mark = {passed: "✓", failed: "✕", stopped: "■", skipped: "–", running: "…"}[st] || i + 1;
+    return el("li", {class: st}, el("button", {"aria-current": view === s.id ? "step" : null, onclick: () => go(s.id)},
+      el("span", {class: "mark", "aria-hidden": "true"}, String(mark)), el("span", {}, s.title, st ? el("small", {}, st === "running" ? "Running" : WORDS[st]) : null)));
+  }));
+  $("report-link").replaceChildren(el("button", {class: "wide", onclick: () => go("report")}, "Results for the mount"));
+}
+
+function drawCard() {
+  const old = {};
+  $("card").querySelectorAll("input").forEach(i => old[i.name] = i.type === "checkbox" ? i.checked : i.value);
+  const same = $("card").dataset.view === axis + view;
+  $("card").dataset.view = axis + view;
+  $("card").replaceChildren(...(view === "report" ? reportCard() : stepCard(SETUP.steps.find(s => s.id === view))));
+  if (same) $("card").querySelectorAll("input").forEach(i => { if (i.name in old) i.type === "checkbox" ? i.checked = old[i.name] : i.value = old[i.name]; });
+}
+function stepCard(s) {
+  const r = steps()[s.id], need = missing(s.id), running = isRunning(s.id), out = [];
+  out.push(el("h2", {tabindex: "-1"}, s.title), el("p", {}, s.what));
+  if (s.moves) out.push(el("p", {class: "moves"}, "The motor moves during this step."));
+  if (s.before) out.push(el("p", {}, s.before));
+  let form = null;
+  if (s.id === "details") {
+    const d = r?.data?.magnets ? r.data : START;
+    const f = (name, label, type) => el("label", {class: "f"}, label, el("input", {name, type, value: d[name], step: type === "number" ? "any" : null, required: name !== "motor"}));
+    form = el("form", {class: "fields", onsubmit: e => { e.preventDefault(); start(); }},
+      f("motor", "Motor", "text"), f("magnets", "Magnets on the rotor", "number"), f("supply", "DC supply (V)", "number"), f("kv", "KV from the listing (rpm/V)", "number"));
+    out.push(form);
+  }
+  let confirm = null;
+  if (s.id === "save") {
+    confirm = el("input", {type: "checkbox", name: "confirm"});
+    out.push(el("label", {class: "check"}, confirm, "Overwrite the calibration stored in the encoder. This cannot be undone."));
+  }
+  const start = () => act("start", {axis, step: s.id, params: form ? Object.fromEntries(new FormData(form)) : {confirm: !!confirm?.checked}});
+  if (need.length) out.push(el("p", {class: "muted"}, "First finish: " + need.map(title).join(", ") + "."));
+  if (!S.running) {
+    const next = SETUP.steps[SETUP.steps.findIndex(x => x.id === s.id) + 1];
+    const ok = done(s.id);
+    out.push(el("div", {class: "actions"},
+      ok ? el("button", {class: "primary", onclick: () => go(next ? next.id : "report")}, next ? "Next: " + next.title : "See the results") : null,
+      el("button", {class: ok ? null : "primary", disabled: need.length > 0 || (!S.connected && s.id !== "details"), onclick: start}, s.id === "details" ? "Save details" : r && r.status !== "skipped" ? "Run again" : "Start"),
+      !ok && SETUP.skippable.includes(s.id) && !need.length ? el("button", {onclick: () => act("skip", {axis, step: s.id})}, "Skip") : null,
+      S.simulated && s.id === "restart" ? el("button", {onclick: () => act("power", {})}, "Restart the simulated board") : null));
+  }
+  if (problem) out.push(el("p", {class: "result", role: "alert"}, problem));
+  out.push(el("div", {id: "live"}));
+  if (r && !running) {
+    const t = r.last_try;
+    if (t) out.push(el("div", {class: "result"}, el("b", {class: t.status}, "Last try: " + WORDS[t.status].toLowerCase()), el("p", {}, t.note + " The earlier result below was kept.")));
+    out.push(el("div", {class: "result"}, el("b", {class: r.status}, WORDS[r.status]), " ", el("span", {class: "muted"}, r.at.replace("T", " ")), el("p", {}, r.note), ...charts(s.id, r.data)));
+  }
+  return out;
+}
+function charts(id, d) {
+  if (id === "track" && d.series) return [el("h3", {}, "Position error while tracking (arcseconds)"),
+    chart(d.series.map(r => [r[0], r[1]]), null, ["Average each second"], "Seconds", "″"), values(["Second", "Average", "Rms", "Worst"], d.series)];
+  if (id === "map" && d.rows) return [el("h3", {}, "Current needed over one turn (amps)"),
+    chart(d.rows.map(r => [r[0], r[1]]), d.rows.map(r => [r[0], r[2]]), ["Turning up", "Turning down"], "Encoder angle (°)", " A"), values(["Angle", "Up", "Down"], d.rows)];
+  return [];
+}
+const values = (heads, rows) => el("details", {}, el("summary", {}, "Show the numbers"), el("div", {class: "scroll"}, el("table", {},
+  el("tr", {}, ...heads.map(h => el("th", {}, h))), ...rows.map(r => el("tr", {}, ...heads.map((_, i) => el("td", {}, String(r[i]))))))));
+
+function chart(a, b, names, xname, unit) {
+  const W = 720, H = 260, L = 44, R = 12, T = 10, B = 40, NS = "http://www.w3.org/2000/svg";
+  const sets = [a, b].filter(Boolean), xs = a.map(p => p[0]), ys = sets.flat().map(p => p[1]).concat(0);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const span = Math.max(...ys) - Math.min(...ys) || 1, raw = span / 5, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map(k => k * mag).find(k => k >= raw);
+  const y0 = Math.floor(Math.min(...ys) / step) * step, y1 = Math.ceil(Math.max(...ys) / step) * step;
+  const X = x => L + (x - x0) / (x1 - x0 || 1) * (W - L - R), Y = y => T + (y1 - y) / (y1 - y0 || 1) * (H - T - B);
+  const n = (t, at, text) => { const e = document.createElementNS(NS, t); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; return e; };
+  const svg = n("svg", {viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": names.join(" and ") + " against " + xname});
+  for (let k = 0; k <= Math.round((y1 - y0) / step); k++) {
+    const v = y0 + k * step;
+    svg.append(n("line", {x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: Math.abs(v) < step / 100 ? "var(--axis)" : "var(--grid)"}),
+      n("text", {x: L - 8, y: Y(v) + 4, "text-anchor": "end"}, String(+v.toFixed(3)).replace("-", "−")));
+  }
+  const xstep = [1, 5, 10, 15, 30, 45, 60, 90].find(k => (x1 - x0) / k <= 8) || 100;
+  for (let v = Math.ceil(x0 / xstep) * xstep; v <= x1; v += xstep) { svg.append(n("text", {x: X(v), y: H - 22, "text-anchor": "middle"}, String(v))); }
+  svg.append(n("text", {x: (L + W - R) / 2, y: H - 4, "text-anchor": "middle"}, xname));
+  sets.forEach((s, i) => svg.append(n("polyline", {points: s.map(p => X(p[0]) + "," + Y(p[1])).join(" "), fill: "none", stroke: `var(--s${i + 1})`, "stroke-width": 2, "stroke-linejoin": "round"})));
+  const cur = n("line", {y1: T, y2: H - B, stroke: "var(--ink2)", visibility: "hidden"});
+  svg.append(cur);
+  const tip = el("div", {class: "tip", hidden: true}), box = el("div", {class: "chart"}, svg, tip);
+  box.addEventListener("pointermove", e => {
+    const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W;
+    const k = xs.reduce((best, v, i) => Math.abs(X(v) - x) < Math.abs(X(xs[best]) - x) ? i : best, 0);
+    cur.setAttribute("x1", X(xs[k])); cur.setAttribute("x2", X(xs[k])); cur.setAttribute("visibility", "visible");
+    tip.hidden = false;
+    tip.replaceChildren(`${xname}: ${xs[k]}`, ...sets.flatMap((s, i) => [el("br"), `${names[i]}: ${(+s[k][1]).toFixed(2)}${unit}`]));
+    const px = X(xs[k]) / W * r.width;
+    tip.style.left = (px > r.width / 2 ? px - tip.offsetWidth - 10 : px + 10) + "px"; tip.style.top = "8px";
+  });
+  box.addEventListener("pointerleave", () => { tip.hidden = true; cur.setAttribute("visibility", "hidden"); });
+  return el("div", {}, names.length > 1 ? el("div", {class: "legend"}, ...names.map((t, i) => el("span", {}, el("i", {style: `background:var(--s${i + 1})`}), t))) : "", box);
+}
+
+function drawLive() {
+  const box = $("live");
+  if (!box) return;
+  if (!isRunning(view)) { box.replaceChildren(); return; }
+  const l = S.live, rows = [];
+  if (l.encoder) rows.push(["Encoder position", (l.encoder.pos / 2 ** 32 * 360).toFixed(4) + "°"]);
+  if (l.spin) rows.push(["Speed", Math.abs(l.spin.rpm).toFixed(1) + " rpm"], ["Ripple", l.spin.ripple.toFixed(1) + "%"], ["Encoder error flags", `${l.spin.flagged} of ${l.spin.n}`]);
+  if (l.motion) rows.push(["Time", `${l.motion.s.toFixed(0)} of ${l.motion.of.toFixed(0)} s`], ["Average error", l.motion.mean.toFixed(2) + "″"], ["Worst error", Math.abs(l.motion.worst).toFixed(1) + "″"], ["Current", `${l.motion.iq_lo.toFixed(1)} to ${l.motion.iq_hi.toFixed(1)} A`]);
+  box.replaceChildren(el("p", {class: "now"}, S.progress + "…"), el("table", {}, ...rows.map(([a, b]) => el("tr", {}, el("th", {}, a), el("td", {}, b)))));
+}
+
+function reportCard() {
+  const out = [el("h2", {tabindex: "-1"}, "Results for the mount"),
+    el("p", {}, "Writes three files for the dual board: a C++ header with both axes' settings, a readable report, and the full data. You can export after one axis and again after the second.")];
+  for (const a in SETUP.axes) {
+    const m = S.missing[a], st = S.axes[a].steps, v = k => st[k]?.status === "passed" ? st[k].data : null;
+    out.push(el("h3", {}, SETUP.axes[a]));
+    if (m.length) { out.push(el("p", {class: "muted"}, "Still needed: " + m.join(", ") + ".")); continue; }
+    const rows = [["Pole pairs", v("details").pole_pairs], ["Resistance per phase", v("resist").ohm.toFixed(4) + " Ω"], ["Inductance per phase", v("resist").uh ? v("resist").uh.toFixed(0) + " µH" : "not measured"],
+      ["Encoder direction", v("align").dir], ["Zero electrical angle", v("align").zero.toFixed(6) + " rad"], ["Open-loop drive current", Math.max(v("spin").amps, v("align").amps) + " A"],
+      ["Star tracking", v("track") ? v("track").rms.toFixed(2) + "″ rms" : "not run"], ["Friction / magnet pull", v("map") ? `${v("map").friction} A / ±${v("map").pull} A` : "not run"]];
+    out.push(el("table", {}, ...rows.map(([k, x]) => el("tr", {}, el("th", {}, k), el("td", {}, String(x))))));
+  }
+  const ready = Object.values(S.missing).some(m => !m.length);
+  out.push(el("div", {class: "actions"}, el("button", {class: "primary", disabled: !ready, onclick: async () => { const r = await act("export", {}); if (r) { exported = r; draw(true); } }}, "Export files")));
+  if (problem) out.push(el("p", {class: "result", role: "alert"}, problem));
+  if (exported) {
+    out.push(el("div", {class: "result"}, el("b", {class: "passed"}, "Exported"), el("p", {}, "Saved in " + exported.folder)),
+      ...Object.entries(exported.files).map(([n, t]) => el("details", {}, el("summary", {}, n), el("pre", {tabindex: "0"}, t))));
+  }
+  return out;
+}
+$("stop").addEventListener("click", stop);
+addEventListener("keydown", e => { if (e.key === "Escape") stop(); });
+poll();
+setInterval(poll, 300);
+</script>
+</html>
