@@ -9,7 +9,7 @@ python3 ddm_calibrator.py --simulate   # a pretend board, to look around
 ```
 
 It opens in your browser. The board must run the `Calibrator` sketch with
-`FIRMWARE_VERSION` 2. **Stop motor** (or Esc) works at any time. If the page or
+`FIRMWARE_VERSION` 4. **Stop motor** (or Esc) works at any time. If the page or
 the program dies, every motor movement still ends by itself.
 
 Results are saved in `results/` after each step, so you can quit and carry on

@@ -35,6 +35,8 @@ class SimBoard:
     def __init__(self, speed=50, breakaway=6, hand_turn=True):
         self.speed, self.breakaway, self.hand_turn = speed, breakaway, hand_turn
         self.saved = self.calibrated = False
+        self.shaky_long = 99           # the same in the 10 second check
+        self.shaky = 6.0               # vibrates from this speed gain up
         self.fail = {}                 # tests: {"I": True, ...}
         self.sent = []
         self.powered = True
@@ -46,6 +48,7 @@ class SimBoard:
     def reset(self):
         self.shutoff = self.current = self.aligned = False
         self.pp, self.supply, self.amps = 14, 20.0, 2.0
+        self.gains = [1.5, 34.0, .001, 45.0]
         self.calibrated = self.saved
         self.pos = getattr(self, "pos", 12345678 << 8)
         self.reads = 0
@@ -106,9 +109,9 @@ class SimBoard:
     def handle(self, c):
         ready = self.shutoff and self.current
         if c == "J":
-            self.ev("info", fw=2, pp=self.pp, supply=self.supply, vbus=19.9, amps=self.amps, trip=5.0, amps_max=10.0, shutoff_ok=self.shutoff,
+            self.ev("info", fw=4, pp=self.pp, supply=self.supply, vbus=19.9, amps=self.amps, trip=5.0, amps_max=10.0, shutoff_ok=self.shutoff,
                     current_ok=self.current, aligned=self.aligned, zero=self.zero if self.aligned else None, dir="CW", busy=False, bits=24, cal_rpm=90, cur_p=.03, cur_i=30.0, cur_tf=.0005,
-                    vel_p=8.0, vel_i=300.0, vel_tf=.002, angle_p=100.0)
+                    vel_p=self.gains[0], vel_i=self.gains[1], vel_tf=self.gains[2], angle_p=self.gains[3])
         elif c == "EJ":
             self.reads += 1
             if self.hand_turn and self.reads > 302:
@@ -131,6 +134,9 @@ class SimBoard:
         elif c.startswith("IA"):
             self.amps = float(c[2:])
             self.done("IA", True)
+        elif c[:2] == "SG":
+            self.gains = [float(x) for x in c[2:].split(",")]
+            self.done("S", True)
         elif c[:2] in ("SP", "SV"):
             if c[1] == "P":
                 self.pp = int(c[2:])
@@ -180,9 +186,14 @@ class SimBoard:
             if not (ready and self.aligned):
                 return self.done("T", False)
             of = 124 if c == "TM" else float(c.split(",")[1]) if c[1] == "T" else float(c[2:])
+            shaky = self.shaky_long if c.endswith(",10") else self.shaky
+            if self.gains[0] >= shaky and (c == "TM" or c.startswith(("TT21600", "TT-21600"))):
+                self.wait(.5)
+                self.ev("motion_end", ok=False, why="the motor was vibrating", shake=1.2)
+                return self.done("T", False)
             for s in range(1, int(of)):
                 if self.wait(1):
-                    self.ev("motion_end", ok=False, why="stopped")
+                    self.ev("motion_end", ok=False, why="stopped", shake=0)
                     return self.done("T", False)
                 self.ev("motion", s=s, of=of, leg=0 if s < of / 2 or c != "TM" else 1, rms=.7 + random.random() * .2, mean=-.9, worst=-2.5 - random.random(), iq_lo=2.5, iq_hi=3.9, deg=90.0)
             if c == "TM":
@@ -190,7 +201,7 @@ class SimBoard:
                     a = k * 5 + 2.5
                     pull = 1.1 * math.sin(math.radians(a * 7))
                     self.ev("map", deg=a, up=round(pull + 2.9, 3), down=round(pull - 2.9, 3))
-            self.ev("motion_end", ok=True, why="", rms=.17 if c[1] == "H" else .77, mean=-.92, worst=-5.7, iq_lo=2.5, iq_hi=4.0, bad=0)
+            self.ev("motion_end", ok=True, why="", rms=.17 if c[1] == "H" else .77, mean=-.92, worst=-5.7, iq_lo=2.5, iq_hi=4.0, shake=.02, bad=0)
             self.done("T", True)
         elif c == "X":
             self.done("X", True)

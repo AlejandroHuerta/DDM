@@ -3,7 +3,7 @@ import json
 import os
 import threading
 
-from steps import STEPS, now
+from steps import NEEDS, STEPS, now
 
 AXES = {"ra": "RA (axis 1, motor M0)", "dec": "Dec (axis 2, motor M1)"}
 FOR_EXPORT = ["details", "resist", "spin", "align"]
@@ -21,6 +21,14 @@ class Store:
                     self.axes[a] = json.load(f)
             except FileNotFoundError:
                 self.axes[a] = {"axis": a, "steps": {}}
+            self._drop_outdated(a)
+
+    def _drop_outdated(self, a):
+        """Results from before a step they now depend on existed don't count."""
+        steps = self.axes[a]["steps"]
+        for s, *_ in STEPS:
+            if s in steps and any(steps.get(n, {}).get("status") not in ("passed", "skipped") for n in NEEDS.get(s, [])):
+                self.axes[a].setdefault("outdated", {})[s] = steps.pop(s)
 
     def _path(self, a):
         return os.path.join(self.folder, a + ".json")

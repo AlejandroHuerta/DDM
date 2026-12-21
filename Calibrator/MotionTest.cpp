@@ -19,6 +19,9 @@ bool MotionTest::begin(float rate, float seconds)
   badStart_ = enc_.badReads();
   startUs_ = micros();
   lastPrintMs_ = millis();
+  shakeSum_ = shakeMax_ = 0;
+  shakeN_ = 0;
+  shakeStartMs_ = lastPrintMs_ + 300;   // the start itself is not smooth
   return true;
 }
 
@@ -56,8 +59,26 @@ void MotionTest::stop(const char* why)
   motor_.target = 0;
   Serial.print(F("Test stopped: "));
   Serial.println(why);
-  Report("motion_end").b("ok", false).s("why", why);
+  Report("motion_end").b("ok", false).s("why", why).f("shake", shakeMax_, 3);
   reportDone("T", false);
+}
+
+// An unstable loop swings the shaft to and fro, so its speed is far from the
+// speed asked for even though the average looks fine.
+bool MotionTest::shaking(uint32_t nowMs)
+{
+  if ((int32_t)(nowMs - shakeStartMs_) < 0) return false;
+  const float dir = motor_.sensor_direction == Direction::CW ? 1.0f : -1.0f;
+  const float d = motor_.shaft_velocity - dir * RAD_PER_ARCSEC * rate_;
+  shakeSum_ += d * d;
+  shakeN_++;
+  if (nowMs - shakeStartMs_ < SHAKE_WINDOW_MS) return false;
+  const float rms = sqrtf(shakeSum_ / shakeN_);
+  shakeMax_ = max(shakeMax_, rms);
+  shakeSum_ = 0;
+  shakeN_ = 0;
+  shakeStartMs_ = nowMs;
+  return rms > SHAKE_VELOCITY;
 }
 
 void MotionTest::endLeg()
@@ -79,7 +100,7 @@ void MotionTest::endLeg()
   }
   Report("motion_end").b("ok", true).s("why", "")
     .f("rms", all_.rms(), 3).f("mean", all_.mean(), 3).f("worst", all_.worst, 2)
-    .f("iq_lo", all_.iqLo, 2).f("iq_hi", all_.iqHi, 2)
+    .f("iq_lo", all_.iqLo, 2).f("iq_hi", all_.iqHi, 2).f("shake", shakeMax_, 3)
     .u("bad", enc_.badReads() - badStart_);
   Serial.print(F("Test done, motor off. rms ")); Serial.print(all_.rms(), 2);
   Serial.print(F(" arcsec, worst ")); Serial.println(all_.worst, 2);
@@ -100,10 +121,11 @@ void MotionTest::update()
   const uint32_t pos = enc_.lastPosition();     // read by motor.loopFOC()
   const float err = (float)(int32_t)(pos - target) / (float)COUNTS_PER_ARCSEC;
   if (enc_.badReads() - badStart_ > 100) { stop("too many bad encoder readings"); return; }
+  if (shaking(millis())) { stop("the motor was vibrating"); return; }
   if (fabsf(err) > 2 * 3600.0f) { stop("strayed more than 2 degrees"); return; }
 
   const float dir = motor_.sensor_direction == Direction::CW ? 1.0f : -1.0f;
-  const float v = dir * RAD_PER_ARCSEC * (rate_ - ANGLE_P * err);
+  const float v = dir * RAD_PER_ARCSEC * (rate_ - motor_.P_angle.P * err);
   motor_.target = _constrain(v, -TEST_VELOCITY_MAX, TEST_VELOCITY_MAX);
 
   const float iq = motor_.current.q;

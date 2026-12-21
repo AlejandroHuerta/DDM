@@ -50,7 +50,7 @@ class Gui(unittest.TestCase):
         ready, files = self.app.store.export()
         self.assertEqual(ready, ["ra"])
         h = files["mount_axes.h"]
-        self.assertIn("Direction::CW, 0.042", h)
+        self.assertIn("Direction::CW, 0.04", h)
         self.assertIn("Dec (axis 2, motor M1): not finished", h)
         self.assertEqual(json.loads(files["mount_calibration.json"])["axes"]["ra"]["steps_per_degree"], 46603.378)
         self.assertTrue(os.path.exists(os.path.join(self.dir, "mount_report.md")))
@@ -95,7 +95,7 @@ class Gui(unittest.TestCase):
 
     def test_stop_and_unplug_while_moving(self):
         self.make()
-        self.go("align")
+        self.go("tune")
         self.sim.speed = 5
         self.app.runner.start("ra", "track", {})
         self.wait(lambda: self.app.runner.live.get("motion"))
@@ -112,9 +112,42 @@ class Gui(unittest.TestCase):
         self.wait(lambda: self.app.board.connected)
         self.assertIn("Run the motor alignment again", self.step("track")["note"])
 
+    def test_tuning_keeps_a_margin(self):
+        self.make()
+        self.go("tune")
+        d = self.app.store.data("ra", "tune")
+        self.assertEqual((d["gains"][0], d["limit"]), (4, 6))
+        self.sim.shaky_long = 4         # the longer check is stricter: step down
+        d = self.step("tune")["data"]
+        self.assertEqual((d["gains"][0], d["limit"]), (2, 4))
+        self.sim.shaky = self.sim.shaky_long = 99
+        self.assertEqual(self.step("tune")["data"]["gains"][0], 8)
+        self.sim.shaky = 0
+        self.assertEqual(self.step("tune")["last_try"]["status"], "failed")
+
+    def test_vibration_fails_the_map(self):
+        self.make()
+        self.go("track")
+        self.sim.shaky = 0
+        r = self.step("map")
+        self.assertEqual(r["status"], "failed")
+        self.assertIn("vibrated", r["note"])
+
+    def test_results_from_before_tuning_are_dropped(self):
+        self.make()
+        self.go("map")
+        p = os.path.join(self.dir, "ra.json")
+        d = json.load(open(p))
+        del d["steps"]["tune"]
+        json.dump(d, open(p, "w"))
+        old = App(self.dir, lambda: None).store
+        self.assertIsNone(old.data("ra", "map"))
+        self.assertIsNone(old.data("ra", "track"))
+        self.assertIsNotNone(old.data("ra", "align"))
+
     def test_other_axis_alignment_is_not_used(self):
         self.make()
-        self.go("align")
+        self.go("tune")
         self.go("align", "dec")
         n = self.sim.sent.count("TH10")
         self.assertIn("other axis was aligned", self.step("track")["note"])

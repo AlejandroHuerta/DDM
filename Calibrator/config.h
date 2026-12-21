@@ -1,5 +1,5 @@
 #pragma once
-#define FIRMWARE_VERSION    2       // the GUI checks this
+#define FIRMWARE_VERSION    4       // the GUI checks this
 // Everything you are likely to tune lives here.
 
 // ---- Power and motor ----
@@ -36,6 +36,8 @@
 #define ALIGN_ELEC_HZ       1.0f    // electrical turns per second during the sweep
 
 #define TEST_VELOCITY_MAX   0.5f    // closed-loop tests [rad/s]
+#define SHAKE_VELOCITY      0.4f    // closed-loop tests stop if the speed is off by more than
+#define SHAKE_WINDOW_MS     200     // this [rad/s rms] over this time: the motor is vibrating
 #define SPIN_TEST_MAX_S     60      // CT stops by itself after this long
 
 // ---- AR49 encoder self-calibration (AN102, "ST Auto-Calibration without
@@ -54,13 +56,14 @@
 #define CAL_COUNT_DIR       +1
 
 // ---- Closed-loop test after FOC alignment ----
-// Tuned 2026-12-21 by tracking at 15 arcsec/s, bare shaft: 1.4 arcsec rms over
-// 40 s (10 / 500 / 150 gave 0.7). Output is amps. Retune with a load.
-#define VEL_P               8.0f
-#define VEL_I               300.0f
+// Soft starting values, output in amps. The GUI's control gains step finds the
+// real ones at 1 rpm. Do not tune at star speed only: friction steadies the
+// shaft there, and 8 / 300 / 0.002 / 100 vibrated badly once it really turned.
+#define VEL_P               1.5f
+#define VEL_I               34.0f
 #define VEL_D               0.0f
-#define VEL_LPF_TF          0.002f
-#define ANGLE_P             100.0f  // position loop (MC2)
+#define VEL_LPF_TF          0.001f
+#define ANGLE_P             45.0f   // position loop (MC2)
 
 static_assert(TRIP_FOR(DRIVE_CURRENT_MAX) < 25.0f, "trip must stay below the DRV8301 shutoff");
 static_assert(MOTOR_VOLTAGE_MAX * 1.415f < DRIVER_VOLTAGE_MAX / 2, "PWM would clip");

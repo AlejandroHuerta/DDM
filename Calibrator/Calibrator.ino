@@ -447,7 +447,7 @@ void reportInfo()
     .i("bits", encoder.resolutionBits()).f("cal_rpm", cal.rpm, 0)
     .f("cur_p", motor.PID_current_q.P, 5).f("cur_i", motor.PID_current_q.I, 3).f("cur_tf", motor.LPF_current_q.Tf, 5)
     .f("vel_p", motor.PID_velocity.P).f("vel_i", motor.PID_velocity.I, 2).f("vel_tf", motor.LPF_velocity.Tf, 5)
-    .f("angle_p", ANGLE_P, 2);
+    .f("angle_p", motor.P_angle.P, 2);
 }
 
 void reportEncoder()
@@ -474,9 +474,28 @@ void onSetting(char* cmd)
     supplyVolts = v;
     driver.voltage_power_supply = v;
     ok = true;
+  } else if (cmd[0] == 'G') {
+    // speed P, speed I, speed filter, position P
+    float g[4];
+    char* p = cmd + 1;
+    int n = 0;
+    for (; n < 4; n++) {
+      char* end;
+      g[n] = strtod(p, &end);
+      if (end == p) break;
+      p = *end == ',' ? end + 1 : end;
+    }
+    if (n == 4 && g[0] > 0 && g[0] <= 20 && g[1] >= 0 && g[1] <= 1000 && g[2] >= 0.0002f && g[2] <= 0.05f && g[3] >= 0 && g[3] <= 200) {
+      motor.PID_velocity.P = g[0];
+      motor.PID_velocity.I = g[1];
+      motor.LPF_velocity.Tf = g[2];
+      motor.P_angle.P = g[3];
+      reportDone("S", true);
+      return;                    // the alignment does not depend on these
+    }
   }
   if (ok) focReady = false;
-  else Serial.println(F("SP<pole pairs>, SV<supply volts 12..30>"));
+  else Serial.println(F("SP<pole pairs>, SV<supply volts 12..30>, SG<vel P>,<vel I>,<vel filter s>,<angle P>"));
   reportDone("S", ok);
 }
 
@@ -616,6 +635,7 @@ void printHelp()
     "  TT<r>,<s>  track at r arcsec/s for s seconds and measure\n"
     "  TM         full turn each way at 1 rpm, current needed every 5 degrees\n"
     "  SP<n>      motor pole pairs        SV<volts>  supply voltage\n"
+    "  SG<P>,<I>,<Tf>,<AP>  speed loop P, I, filter and position P\n"
     "  J  / EJ    board state / encoder reading for the GUI\n"
     "  M...       SimpleFOC motor commands (e.g. M2 = target 2 rad/s, ME/MD)\n"
     "  X          stop everything\n"));

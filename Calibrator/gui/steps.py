@@ -9,6 +9,10 @@ from board import BoardError, FIRMWARE_VERSION, Stopped
 SIDEREAL = 15.041           # arcsec/s
 SPIN_RPM = 90
 CURRENT_STEPS = (4, 6, 8, 10)
+MOVE_RATE = 21600           # arcsec/s, 1 rpm
+# Speed loop P, I, filter and position P, softest first.
+GAINS = [(1.5, 34, 0.001, 45), (2, 60, 0.001, 60), (3, 135, 0.001, 90), (4, 240, 0.001, 100), (6, 300, 0.001, 100), (8, 300, 0.001, 100)]
+MARGIN = 1.5                # keep P this far below the first gain that vibrates
 
 # id, title, moves the motor, what it does, what to do first
 STEPS = [
@@ -42,6 +46,9 @@ STEPS = [
     ("align", "Motor alignment", True,
      "Turns the motor slowly, one turn each way, twice, then repeats it all to confirm. This finds how the encoder lines up with the motor.",
      "Clamp the motor, with nothing on the shaft. This takes about two and a half minutes."),
+    ("tune", "Control gains", True,
+     "Turns at 1 rpm for a few seconds with stiffer and stiffer control, until the motor starts to vibrate or the list ends. It then steps back to a gain with room to spare.",
+     "Clamp the motor, with nothing on the shaft. Expect a short buzz at the limit: the board cuts it off within about half a second."),
     ("track", "Hold and star tracking", True,
      "Holds still for 10 seconds, then tracks at star speed for 60 seconds, using the encoder to steer.",
      "Stay clear of the shaft. It barely moves."),
@@ -54,14 +61,14 @@ STEP_IDS = [s[0] for s in STEPS]
 NEEDS = {
     "encoder": ["details"], "turn": ["encoder"], "sense": ["details"], "resist": ["sense", "encoder"],
     "spin": ["resist", "turn"], "encal": ["spin"], "save": ["encal"], "restart": ["save"],
-    "align": ["restart"], "track": ["align"], "map": ["align"],
+    "align": ["restart"], "tune": ["align"], "track": ["tune"], "map": ["tune"],
 }
 SKIPPABLE = {"turn", "encal", "save", "restart", "map"}
 # Redoing a step makes these out of date.
 CLEARS = {
-    "details": ["resist", "spin", "align", "track", "map"],
-    "resist": [], "spin": [], "encal": ["save", "restart", "align", "track", "map"],
-    "save": ["restart"], "align": ["track", "map"],
+    "details": ["resist", "spin", "align", "tune", "track", "map"],
+    "resist": [], "spin": [], "encal": ["save", "restart", "align", "tune", "track", "map"],
+    "save": ["restart"], "align": ["tune", "track", "map"], "tune": ["track", "map"],
 }
 
 
@@ -410,19 +417,84 @@ class Runner:
         if not i["aligned"] or i["dir"] != a["dir"] or abs(i["zero"] - a["board_zero"]) > 1e-5:
             raise BoardError("The board no longer holds this axis' alignment, because it restarted or the other axis was aligned since. Run the motor alignment again first.")
 
+        g = self.store.data(axis, "tune")
+        if g:
+            self._gains(g["gains"])
+
+    def _gains(self, g):
+        if not self.board.command("SG" + ",".join(f"{x:g}" for x in g), "S", 2):
+            raise BoardError("The board refused the control gains.")
+
+    def _move(self, cmd, timeout):
+        """A closed-loop test. Returns the result; "ok" is false if it vibrated."""
+        ok, got = self._collect(cmd, "T", timeout)
+        end = got.get("motion_end", [None])[0]
+        if end is None or (not ok and "vibrating" not in end["why"]):
+            raise BoardError("The test stopped: " + (end["why"] if end else self._last_log()) + ".")
+        return end, got
+
+    def do_tune(self, axis, p):
+        self._aligned(axis)
+        tried, limit = [], None
+        for k, g in enumerate(GAINS):
+            self._gains(g)
+            self.progress = f"Trying gain {k + 1} of {len(GAINS)}"
+            row = {"gains": g, "ok": True, "shake": 0, "rms": None}
+            for rate in (MOVE_RATE, -MOVE_RATE):
+                end, _ = self._move(f"TT{rate},4", 12)
+                row["shake"] = max(row["shake"], end["shake"])
+                if not end["ok"]:
+                    row["ok"] = False
+                    break
+                row["rms"] = max(row["rms"] or 0, end["rms"])
+                self._settle(0.3)
+            tried.append(row)
+            # Too soft a loop can also jerk from magnet to magnet, so only a
+            # vibration above a gain that worked marks the limit.
+            if not row["ok"] and any(r["ok"] for r in tried):
+                limit = g[0]
+                break
+            self._settle(0.5)
+        good = [r for r in tried if r["ok"]]
+        if not good:
+            raise BoardError("The motor vibrated at every gain. Check that the motor and encoder are clamped firmly.")
+        room = [r for r in good if r["gains"][0] * MARGIN <= (limit or GAINS[-1][0] * MARGIN)]
+        if not room:
+            raise BoardError(f"Only gain {good[-1]['gains'][0]:g} ran smoothly and {limit:g} vibrated, which leaves too little room. Tell Claude, so the list can be changed.")
+        # The limit shifts a little from run to run, so the longer check may
+        # still vibrate. That makes this gain the new limit: step down from it.
+        while room:
+            best = room[-1]["gains"]
+            self._gains(best)
+            self.progress = f"Checking gain {best[0]:g}"
+            for rate in (MOVE_RATE, -MOVE_RATE):
+                end, _ = self._move(f"TT{rate},10", 20)
+                if not end["ok"]:
+                    break
+                self._settle(0.3)
+            if end["ok"]:
+                break
+            limit = best[0]
+            room = [r for r in room if r["gains"][0] * MARGIN <= limit]
+            self._settle(0.5)
+        else:
+            raise BoardError("The motor vibrated in the longer check at every gain with enough room. Check that the motor and encoder are clamped firmly.")
+        note = f"Speed gain {best[0]:g} runs smoothly. "
+        note += f"It started to vibrate at {limit:g}." if limit else "Nothing on the list vibrated."
+        return {"gains": best, "limit": limit, "tried": tried, "move_rms": end["rms"]}, note
+
     def do_track(self, axis, p):
         self._aligned(axis)
         self.progress = "Holding still"
-        ok, h = self._collect("TH10", "T", 20)
-        if not ok:
-            raise BoardError("Holding still failed: " + self._last_log())
+        h, _ = self._move("TH10", 20)
+        if not h["ok"]:
+            raise BoardError("The motor vibrated while holding still. Run the control gains step again.")
         self.live["series"] = []
         self.progress = "Tracking at star speed"
-        ok, t = self._collect(f"TT{SIDEREAL},60", "T", 75)
-        if not ok:
-            raise BoardError("Tracking failed: " + self._last_log())
-        h, t = h["motion_end"][0], t["motion_end"][0]
-        i = self.board_info
+        t, _ = self._move(f"TT{SIDEREAL},60", 75)
+        if not t["ok"]:
+            raise BoardError("The motor vibrated while tracking. Run the control gains step again.")
+        i = self.refresh()
         d = {"hold_rms": h["rms"], "rms": t["rms"], "mean": t["mean"], "worst": t["worst"], "iq_lo": t["iq_lo"], "iq_hi": t["iq_hi"],
              "gains": {k: i[k] for k in ("cur_p", "cur_i", "cur_tf", "vel_p", "vel_i", "vel_tf", "angle_p")}, "series": self.live["series"]}
         note = f"Holds to {h['rms']:.2f}″ and tracks to {t['rms']:.2f}″ rms, worst {abs(t['worst']):.1f}″."
@@ -433,14 +505,14 @@ class Runner:
     def do_map(self, axis, p):
         self._aligned(axis)
         self.progress = "Turning once each way"
-        ok, got = self._collect("TM", "T", 150)
-        if not ok:
-            raise BoardError("The full-turn map failed: " + self._last_log())
+        end, got = self._move("TM", 150)
+        if not end["ok"]:
+            raise BoardError("The motor vibrated, so the board stopped it. Run the control gains step again.")
         rows = [[m["deg"], m["up"], m["down"]] for m in got["map"] if m["up"] is not None and m["down"] is not None]
         if len(rows) < 60:
             raise BoardError("Too much of the turn was missed. Run it again.")
         friction = [abs(u - d) / 2 for _, u, d in rows]
         pull = [(u + d) / 2 for _, u, d in rows]
         peak = max(max(abs(u), abs(d)) for _, u, d in rows)
-        d = {"rows": rows, "friction": round(sum(friction) / len(friction), 2), "pull": round((max(pull) - min(pull)) / 2, 2), "peak": round(peak, 2)}
+        d = {"rows": rows, "friction": round(sum(friction) / len(friction), 2), "pull": round((max(pull) - min(pull)) / 2, 2), "peak": round(peak, 2), "rms": end["rms"], "shake": end["shake"]}
         return d, f"Friction takes about {d['friction']:.1f} A, magnet pull ±{d['pull']:.1f} A, at most {d['peak']:.1f} A in any 5° section."

@@ -241,7 +241,16 @@ void GuardedMotor::enable()
   if (enabled) disable();
   stage_.clearTrip();
   BLDCMotor::enable();          // all low sides on, no voltage yet
-  if (!stage_.arm()) disable();
+  if (!stage_.arm()) { disable(); return; }
+
+  // SimpleFOC keeps the last run's target current, and its controllers count a
+  // pause of up to 0.5 s as one long time step. Together they put full voltage
+  // on the motor at a quick restart. One call with zero error, right before
+  // driving, brings the clocks up to date.
+  current_sp = 0;
+  PID_current_q(0);
+  PID_current_d(0);
+  PID_velocity(0);
 }
 
 void GuardedMotor::disable()

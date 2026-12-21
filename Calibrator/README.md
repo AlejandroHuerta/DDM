@@ -93,6 +93,7 @@ register write so the bus turns around before the AR49 answers (about 3 us).
 | `TT<rate>,<s>` | track at rate arcsec/s for s seconds and measure, e.g. `TT15.041,60` |
 | `TM` | one turn each way at 1 rpm, current needed in every 5 degree section |
 | `SP<n>` / `SV<volts>` | motor pole pairs / supply voltage until the next restart |
+| `SG<P>,<I>,<Tf>,<AP>` | speed loop P and I, speed filter (s) and position P, until the next restart |
 | `J` / `EJ` | board state / encoder reading as JSON, for the GUI |
 | `M...` | standard SimpleFOC motor commands, e.g. `M2` (2 rad/s), `ME`, `MD` |
 | `X` | stop everything |

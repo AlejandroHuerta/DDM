@@ -9,7 +9,7 @@ import termios
 import threading
 import time
 
-FIRMWARE_VERSION = 2
+FIRMWARE_VERSION = 4
 USB_ID = ("0483", "5740")      # running firmware
 DFU_ID = ("0483", "df11")      # held in boot mode
 

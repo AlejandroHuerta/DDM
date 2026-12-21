@@ -40,7 +40,7 @@ flowchart LR
 | Part | Status |
 |---|---|
 | Calibrator firmware | Runs on the MKS ODrive Mini. Encoder calibration, alignment and star-speed tracking worked on the first motor, driven from the serial port. |
-| Calibrator GUI | Built, and tested against a simulated board. Not yet run through on a real motor. |
+| Calibrator GUI | Built, and tested against a simulated board. First run on a real motor on 2026-12-21: every step has run on the first motor, but encoder saving and the restart check were skipped. Star tracking with safe gains is not good enough yet. |
 | Dual-board firmware | An early sketch exists outside this repository. It must be reworked before driving these motors, see [below](#dual-board-firmware). |
 | OnStepX | Configured for two SimpleFOC axes in a local copy. Not yet tried with the new firmware. |
 | Second motor, telescope load, star test | Not started |
@@ -95,6 +95,12 @@ averages out over the turn, and friction lag cancels between the two directions.
 SimpleFOC's own single-point alignment gave wrong results on this motor because
 of that lag.
 
+**Control gains.** The speed and position loops are tried at 1 rpm with stiffer and
+stiffer gains until the motor starts to vibrate, then set well below that point.
+Tuning at star speed alone is misleading, because friction steadies a shaft that
+barely moves: gains chosen that way vibrated heavily in the first full-turn map. In
+every closed-loop test the firmware now switches the motor off if it vibrates.
+
 **Closed-loop tests.** The firmware holds the shaft still, tracks at star speed
 (15.041″/s) and turns once each way at 1 rpm. The target is computed on the board
 in encoder counts, so the test isn't limited by the serial link.
@@ -115,7 +121,7 @@ in encoder counts, so the test isn't limited by the serial link.
    ```
 
    Add `--simulate` to look around with a pretend board.
-5. **Work through the 12 steps** for one axis, then connect the other motor and
+5. **Work through the 13 steps** for one axis, then connect the other motor and
    its encoder and repeat for the other axis:
 
    | Step | Motor moves |
@@ -130,6 +136,7 @@ in encoder counts, so the test isn't limited by the serial link.
    | Save to the encoder (permanent) | no |
    | Restart check | yes, 90 rpm |
    | Motor alignment | yes, slowly |
+   | Control gains | yes, 1 rpm; may buzz briefly |
    | Hold and star tracking | barely |
    | Full-turn map | yes, 1 rpm |
 
@@ -151,11 +158,17 @@ First motor, bare shaft, 2026-12-21:
 | Alignment | `Direction::CW`, zero angle 0.0422 rad; two runs agreed to 0.013° electrical |
 | Current for an open-loop sweep | 6 A (4 A was not enough) |
 | Holding still | about 0.15 to 0.4″ rms |
-| Star-speed tracking, 10 minutes | 0.77″ rms, within 3″ after the first minute |
+| Star-speed tracking, 10 minutes, unstable gains | 0.77″ rms, within 3″ after the first minute |
+| Star-speed tracking, 60 seconds, gains with margin | 14.9″ rms, worst 85″ |
+| Speed gain | vibrates at 4 to 6, set to 2 |
+| Full-turn map | friction about 2.6 A, magnet pull ±0.8 A, at most 3.7 A |
 
 These compare the shaft with its own encoder. They don't show encoder errors, the
 effect of a telescope's weight and balance, or real pointing. The 10 minutes also
-covered only 2.5° of the turn.
+covered only 2.5° of the turn. The good tracking figure needs gains that vibrate at
+higher speed. With safe gains, friction and magnet pull still throw the shaft off, so
+better tracking without vibration is an open problem.
+A telescope has far more inertia than a bare shaft, so the mount needs its own tuning.
 
 ## Dual-board firmware
 

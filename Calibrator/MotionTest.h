@@ -19,6 +19,7 @@ public:
   bool busy() const { return busy_; }
 
 private:
+  bool shaking(uint32_t nowMs);
   bool begin(float rate, float seconds);
   void endLeg();
 
@@ -29,6 +30,8 @@ private:
   float rate_ = 0, seconds_ = 0;
   uint32_t startPos_ = 0, startUs_ = 0, lastPrintMs_ = 0, badStart_ = 0;
   double elapsed_ = 0;
+  float shakeSum_ = 0, shakeMax_ = 0;
+  uint32_t shakeN_ = 0, shakeStartMs_ = 0;
 
   struct Stats {
     uint32_t n; double sum, sq; float worst, iqLo, iqHi;
