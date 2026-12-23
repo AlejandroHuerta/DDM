@@ -177,7 +177,7 @@ def make_led0603(ref: str, value: str, x: float, y: float, rot: float,
         pin1_dot=(-1.55, 0.0),
         ref_offset=ref_off,
         silk_lines=[(-1.45, -0.58, -1.45, 0.58), (-1.45, -0.58, 0.80, -0.58), (-1.45, 0.58, 0.80, 0.58)],
-        cpl_rot_offset=180.0,  # JLCPCB KT-0603R cathode tape orientation check note in README
+        cpl_rot_offset=0.0,  # Verified in JLCPCB 3D/placement viewer: KT-0603R matches KiCad orientation (90 deg)
         symbol_lib="Device:LED",
     )
 
