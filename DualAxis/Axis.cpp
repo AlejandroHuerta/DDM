@@ -1,5 +1,6 @@
 #include "Axis.h"
 #include "config.h"
+#include "CalStore.h"
 
 static constexpr double COUNT_TO_RAD = 6.283185307179586 / 4294967296.0;
 
@@ -8,8 +9,6 @@ static float pick(float fromFile, float fallback) { return fromFile > 0 ? fromFi
 bool Axis::setup()
 {
   motor_.linkDriver(&driver_);
-  if (!data_) return false;        // not calibrated: never driven
-
   motor_.pole_pairs = data_->pole_pairs;
   motor_.linkSensor(&encoder_);
   motor_.linkCurrentSense(&sense_);
@@ -31,12 +30,36 @@ bool Axis::setup()
   motor_.current_limit = amps;
   motor_.voltage_limit = MOTOR_VOLTAGE_MAX;
   motor_.velocity_limit = 3 * MAX_SPEED;
-  motor_.sensor_direction = data_->sensor_direction;
-  motor_.zero_electric_angle = data_->zero_electric_angle;
+  if (!motor_.init()) return false;
+  motor_.disable();
+  initialised_ = true;
 
+  // What MC stored wins over mount_axes.h.
+  Calibration c;
+  if (loadCalibration(slot_, c) && c.pole_pairs == motor_.pole_pairs) {
+    apply(c.direction, c.zero);
+    source_ = "saved on board";
+  } else if (data_->sensor_direction != Direction::UNKNOWN) {
+    apply(data_->sensor_direction == Direction::CW ? 1 : -1, data_->zero_electric_angle);
+    source_ = "from mount_axes.h";
+  } else {
+    return false;                  // not calibrated: never driven
+  }
+  return start();
+}
+
+void Axis::apply(int direction, float zero)
+{
+  motor_.sensor_direction = direction > 0 ? Direction::CW : Direction::CCW;
+  motor_.zero_electric_angle = zero;
+}
+
+// initFOC would move the motor to find unknown values, so only call this after
+// apply().
+bool Axis::start()
+{
   if (!encoder_.answered() || !encoder_.fresh()) return false;
   encoder_.init();                 // start the speed estimate from here
-  if (!motor_.init()) return false;
   ready_ = motor_.initFOC();       // direction and zero are known: nothing moves
   motor_.disable();
   return ready_;
@@ -177,7 +200,10 @@ void Axis::printStatus(Print& out) const
   out.print(F(", corrupted ")); out.print(encoder_.corrupt());
   out.print(F(", angle ")); out.print(angle(), 6);
   out.print(F(" rad, "));
-  if (!data_) out.println(F("not calibrated"));
-  else if (motor_.enabled) { out.print(F("engaged, Iq ")); out.print(motor_.current.q, 2); out.println(F(" A")); }
-  else { out.print(F("off (")); out.print(lastWhy_); out.println(F(")")); }
+  if (motor_.enabled) { out.print(F("engaged, Iq ")); out.print(motor_.current.q, 2); out.print(F(" A")); }
+  else { out.print(F("off (")); out.print(lastWhy_); out.print(F(")")); }
+  if (!source_) { out.println(F(", not calibrated")); return; }
+  out.print(motor_.sensor_direction == Direction::CW ? F(", CW zero ") : F(", CCW zero "));
+  out.print(motor_.zero_electric_angle, 6);
+  out.print(' '); out.println(source_);
 }

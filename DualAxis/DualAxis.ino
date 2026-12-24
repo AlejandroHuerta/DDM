@@ -12,15 +12,20 @@
 #include "Axis.h"
 #include "mount_axes.h"
 
+// For an axis that mount_axes.h leaves out: the same Turnigy 9017, uncalibrated.
+static const MountAxis PLAIN_9017 = {
+  "", 14, 0.053f, 0.0f, 105.0f, Direction::UNKNOWN, 0.0f, 4.0f, 25,
+  0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+};
 #ifdef MOUNT_HAS_RA
 static const MountAxis* const RA_DATA = &AXIS_RA;
 #else
-static const MountAxis* const RA_DATA = nullptr;
+static const MountAxis* const RA_DATA = &PLAIN_9017;
 #endif
 #ifdef MOUNT_HAS_DEC
 static const MountAxis* const DEC_DATA = &AXIS_DEC;
 #else
-static const MountAxis* const DEC_DATA = nullptr;
+static const MountAxis* const DEC_DATA = &PLAIN_9017;
 #endif
 
 Ar49 raEncoder({ PIN_RA_RX, PIN_RA_TX, PIN_RA_RE, PIN_RA_DE, USART2, USART2_IRQn,
@@ -32,8 +37,8 @@ PowerStage stage;
 BLDCMotor raMotor(14), decMotor(14);
 BLDCDriver6PWM raDriver(PINS_M0_PWM), decDriver(PINS_M1_PWM);   // EN_GATE is handled by PowerStage
 
-Axis ra("RA ", raMotor, raDriver, raEncoder, stage.m0, stage, RA_DATA, Serial);
-Axis dec("Dec", decMotor, decDriver, decEncoder, stage.m1, stage, DEC_DATA, Serial);
+Axis ra("RA ", 0, raMotor, raDriver, raEncoder, stage.m0, stage, RA_DATA, Serial);
+Axis dec("Dec", 1, decMotor, decDriver, decEncoder, stage.m1, stage, DEC_DATA, Serial);
 
 HardwareSerial onstep(PIN_OSX_RX, PIN_OSX_TX);
 HardwareTimer encoderTimer(TIM7);
@@ -66,6 +71,7 @@ void printHelp()
   Serial.println(F(
     "\nDDM dual axis (M = RA, N = Dec)\n"
     "  I          prove the shutoff, set up the gate drivers, zero the sensors\n"
+    "  MC / MC<A> calibrate and save: the shaft turns fully both ways (after I)\n"
     "  S          status\n"
     "  X          everything off\n"
     "  MS<rad>    go to / follow this angle (the first one must be where the axis is)\n"
@@ -82,6 +88,11 @@ void handle(const char* line, Print& reply, bool fromUsb)
     if (line[1] == 'S') axis->command(atof(line + 2));
     else if (line[1] == 'G') reply.println(axis->angle(), 8);
     else if (line[1] == 'E') axis->allow(line[2] != '0');
+    else if (line[1] == 'C' && fromUsb) {
+      if (ra.engaged() || dec.engaged()) { Serial.println(F("Send X first.")); return; }
+      axis->calibrate(atof(line + 2), Serial);
+      while (onstep.available()) onstep.read();   // went stale meanwhile
+    }
     return;
   }
   if (!fromUsb) return;
@@ -146,8 +157,8 @@ void setup()
     if (!d->init()) { Serial.println(F("Motor driver init failed. Motors stay off.")); return; }
   }
   if (!stage.begin(raDriver, decDriver, Serial)) return;
-  if (!ra.setup()) Serial.println(F("RA will not be driven."));
-  if (!dec.setup()) Serial.println(F("Dec will not be driven."));
+  if (!ra.setup()) Serial.println(ra.calibrated() ? F("RA will not be driven.") : F("RA is not calibrated: send I, then MC."));
+  if (!dec.setup()) Serial.println(dec.calibrated() ? F("Dec will not be driven.") : F("Dec is not calibrated: send I, then NC."));
   raDriver.disable();
   decDriver.disable();
   printStatus();

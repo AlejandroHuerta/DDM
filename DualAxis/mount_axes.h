@@ -1,11 +1,8 @@
-// Per-axis calibration. Replace this file with the mount_axes.h that the
-// calibrator GUI exports once both axes are done.
+// Motor values for each axis. Direction and zero angle are normally measured on
+// this board with MC / NC, which saves them in flash and overrides this file, so
+// they are left unknown here. The calibrator GUI's export can replace this file.
 //
-// The RA values below were copied by hand from the GUI's ra.json (the export
-// did not exist yet: the full-turn map had not passed). Zero gains mean "use
-// the defaults in config.h". Each zero angle and direction only fits motor
-// wires on the same outputs (A, B, C) as during calibration, with the encoder
-// as mounted then.
+// Zero gains mean "use the defaults in config.h".
 #pragma once
 #include <SimpleFOC.h>
 
@@ -27,9 +24,15 @@ struct MountAxis {
 #define MOUNT_HAS_RA 1
 constexpr MountAxis AXIS_RA = {
   "RA", 14, 0.053f, 0.0f, 105.0f,
-  Direction::CW, 3.875094f, 4.0f, 25,
+  Direction::UNKNOWN, 0.0f, 4.0f, 25,
   0.0f, 0.0f, 0.0f,
   0.0f, 0.0f, 0.0f, 0.0f,
 };
 
-// Dec: not calibrated yet, so the firmware never drives it.
+#define MOUNT_HAS_DEC 1
+constexpr MountAxis AXIS_DEC = {
+  "Dec", 14, 0.053f, 0.0f, 105.0f,
+  Direction::UNKNOWN, 0.0f, 4.0f, 24,
+  0.0f, 0.0f, 0.0f,
+  0.0f, 0.0f, 0.0f, 0.0f,
+};

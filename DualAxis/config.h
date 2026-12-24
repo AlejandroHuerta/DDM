@@ -35,6 +35,11 @@
 #define SHAKE_WINDOW_MS      200      // ... over this time
 #define STANDSTILL_VOLTAGE(amps) (0.7f + 0.08f * (amps))
 
+// ---- Calibration (MC / NC) ----
+#define CAL_AMPS_MIN         1.0f
+#define CAL_AMPS_MAX         6.0f     // stays well under the trip for drive_current
+#define ALIGN_ELEC_HZ        1.0f     // electrical turns per second while sweeping
+
 #define ENCODER_HZ           10000    // background position reads per second
 #define ENCODER_BAUD         2500000
 #define ENCODER_STALE_US     2000     // no good reading for this long: axis off

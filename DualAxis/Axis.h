@@ -13,12 +13,14 @@
 
 class Axis {
 public:
-  Axis(const char* name, BLDCMotor& motor, BLDCDriver6PWM& driver, Ar49& encoder,
+  Axis(const char* name, uint8_t slot, BLDCMotor& motor, BLDCDriver6PWM& driver, Ar49& encoder,
        ShuntSense& sense, PowerStage& stage, const MountAxis* data, Print& log)
-    : name_(name), motor_(motor), driver_(driver), encoder_(encoder), sense_(sense),
+    : name_(name), slot_(slot), motor_(motor), driver_(driver), encoder_(encoder), sense_(sense),
       stage_(stage), data_(data), log_(log) {}
 
   bool setup();                    // after driver.init() and encoder.begin()
+  void calibrate(float amps, Stream& usb);  // MC: blocks for about a minute
+  bool calibrated() const { return source_ != nullptr; }
   void command(double radians);    // MS: be here now
   void allow(bool on);             // ME1 / ME0
   void disengage(const char* why, bool latch = true);
@@ -29,8 +31,19 @@ public:
 
 private:
   void engage(double target);
+  void apply(int direction, float zero);
+  bool start();                    // SimpleFOC init with a known direction and zero
+
+  // Align.cpp
+  struct Sweep;
+  void holdField(float amps, float theta);
+  bool mustStop(float amps, Stream& usb);
+  bool holdCurrent(float from, float to, uint32_t ms, float theta, Stream& usb);
+  bool sweep(float amps, float& theta, int dir, int sensorDir, Sweep& r, Stream& usb);
+  bool align(float amps, int& dir, float& zero, Stream& usb);
 
   const char* name_;
+  const uint8_t slot_;
   BLDCMotor& motor_;
   BLDCDriver6PWM& driver_;
   Ar49& encoder_;
@@ -39,7 +52,9 @@ private:
   const MountAxis* data_;
   Print& log_;
 
-  bool ready_ = false;
+  bool initialised_ = false;       // motor and driver set up
+  bool ready_ = false;             // calibrated too, so it may engage
+  const char* source_ = nullptr;   // where direction and zero came from
   bool blocked_ = false;           // by a guard or ME0, until ME1
   const char* lastWhy_ = "never engaged";
 

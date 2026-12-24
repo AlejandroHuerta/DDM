@@ -5,8 +5,8 @@ First version of the mount's motor firmware for an ODrive v3.6 style board
 AR49 encoders in the background and speaks the serial commands of the OnStepX
 SimpleFOC driver.
 
-**It compiles, but none of it has run on the board yet.** Keep the motors
-disconnected until the first two checks below pass.
+**Tried on the board so far:** the shutoff self-tests and both encoders, with no
+motors. Nothing has driven a motor yet.
 
 ## Wiring
 
@@ -22,20 +22,30 @@ Encoders: one MAX485 each, as in `DualEncoderTest`.
 OnStepX (FeatherS3): GPIO1 (TX) to Feather RX 44, GPIO2 (RX) to Feather TX 43,
 and GND to GND. 115,200 baud, no level shifter.
 
-Motors: RA on M0, Dec on M1, each with wires A, B and C on the same letters as
-during calibration.
+Motors: RA on M0, Dec on M1. The three wires may go in any order. Calibrate
+after wiring, and again if a wire, the motor or its encoder is moved.
 
 ## Build
 
 The Calibrator's [board settings](../Calibrator/README.md#build-settings):
 STM32duino 2.12.0, Simple FOC 2.4.0, Generic F405RGTx, USB CDC. Upload over DFU.
 
-## Calibration values
+## Calibration
 
-`mount_axes.h` holds them. It currently has RA only, copied by hand from the
-calibrator's `ra.json`, with soft default gains. Dec has no entry, so the
-firmware never drives it. When the GUI has finished both axes, replace the file
-with its export.
+`MC` calibrates RA and `NC` calibrates Dec (USB only, after `I`). Clamp the
+motor with the shaft free: it turns one full turn forward and back, twice, in
+about a minute. This finds the encoder direction and zero electrical angle and
+checks the pole pairs, using the calibrator's alignment method. Send `X` to stop.
+
+The result is saved in the last flash sector and loaded at power-up. A normal
+DFU upload keeps it; a mass erase removes it. The sweep runs at `drive_current`
+(4 A); if the rotor does not follow, use `MC6` for 6 A, the most allowed.
+
+This is not the AR49's own self-calibration, which improves the encoder's
+accuracy. That one is still the calibrator's `C` step.
+
+`mount_axes.h` holds the motor values and gains for each axis. When the GUI has
+finished both axes, replace the file with its export.
 
 ## Commands
 
@@ -47,6 +57,7 @@ USB serial and the OnStepX link both take `M...` for RA and `N...` for Dec.
 | `MG` | reply with the angle, 8 decimals |
 | `ME0` / `ME1` | axis off / allow it again |
 | `I` | USB only: test the shutoff, set up the gate drivers, zero the sensors |
+| `MC` / `MC<amps>` | USB only: calibrate the axis and save it |
 | `S` | USB only: status of both axes and encoder read counts |
 | `X` | USB only: everything off |
 
@@ -66,9 +77,11 @@ drivers from the ADC interrupt.
    show in the status. Send `I`. Both shutoff self-tests must say PASS.
 2. Send `S` twice, a minute apart, and compare the "no reply" and "corrupted"
    counts with "good".
-3. **RA motor only, clamped, nothing on the shaft.** Send `I`, then `S`, and
-   send `MS` with the angle shown for RA. It should engage and hold still.
-4. Add 0.005 to that angle and send it again. The shaft should move 0.3 degrees
+3. **RA motor only, clamped, nothing on the shaft.** Send `I`, then `MC`. Stay
+   by the power switch.
+4. Send `I` again, then `S`, and send `MS` with the angle shown for RA. It should
+   engage and hold still.
+5. Add 0.005 to that angle and send it again. The shaft should move 0.3 degrees
    and settle. `X` stops everything.
 
 ## OnStepX needs a fix before it is connected
@@ -87,6 +100,5 @@ driver needs to:
 
 - Arming is by hand (`I` on USB). It should become automatic once the bench
   tests pass.
-- No alignment check on this board. The RA zero angle was measured on the Mini.
 - No home offset: the angle is the encoder's own, 0 to 2 pi at power-up.
 - Gains are for a bare shaft. The telescope needs its own tuning.
