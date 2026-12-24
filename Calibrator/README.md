@@ -67,6 +67,11 @@ gets an accurate 48 MHz.
 /RE and DE must stay on the same GPIO port: they are switched together in one
 register write so the bus turns around before the AR49 answers (about 3 us).
 
+Full diagram, with power, encoder pins and motor:
+[wiring.png](wiring.png) ([editable SVG](wiring.svg)).
+
+![Calibrator wiring diagram](wiring.png)
+
 ## Commands (USB serial, 115200, newline)
 
 | Command | What it does |
