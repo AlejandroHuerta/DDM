@@ -120,7 +120,8 @@ def header(store, ready):
             t = f"{v:.7g}"
             return (t if "." in t or "e" in t else t + ".0") + "f"
         gains = [f(g[k]) for k in ("cur_p", "cur_i", "cur_tf", "vel_p", "vel_i", "vel_tf", "angle_p")] if g else ["0.0f"] * 7
-        o += [f"constexpr MountAxis AXIS_{a.upper()} = {{",
+        o += [f"#define MOUNT_HAS_{a.upper()} 1",      # DualAxis drives only these
+              f"constexpr MountAxis AXIS_{a.upper()} = {{",
               f"  \"{a.upper()}\", {s['pole_pairs']}, {f(s['resistance_ohm'])}, {f((s['inductance_uh'] or 0) * 1e-6)}, {f(s['kv'])},",
               f"  Direction::{s['sensor_direction']}, {f(s['zero_electric_angle'])}, {f(s['drive_current'])}, {s['encoder_bits']},",
               "  " + ", ".join(gains[:3]) + ",", "  " + ", ".join(gains[3:6]) + ", " + gains[6] + ("" if g else "  // not tested"), "};", ""]
